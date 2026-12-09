@@ -74,6 +74,8 @@ Key properties:
 - 1:1 Echo Request/Reply ratio -- NAT and stateful firewall transparent
 - Kernel ICMP reply suppression -- implant crafts manual replies
 - Decoy pings to 8.8.8.8, 1.1.1.1, 9.9.9.9 to blend with baseline traffic
+- Fragmented stego -- data encoded in both payload LSBs and ICMP ID fields (10 B/pkt output, 8 B/pkt input)
+- Jitter profiling -- Poisson lambda adapts to observed RTT, timing matches real ping patterns per-target
 - All strings XOR-encoded at compile time -- nothing visible to `strings`
 
 ### Operating Modes
@@ -81,7 +83,7 @@ Key properties:
 | Mode | Transport | Throughput | DPI Visibility |
 |------|-----------|------------|----------------|
 | **fast** | AES-256-GCM encrypted ICMP payload | ~10 B/s | Encrypted blob in ping (unusual under deep analysis) |
-| **ghost** | LSB-2 steganography in timestamp fields | ~4-32 B/s (adaptive burst) | Statistically indistinguishable from real pings |
+| **ghost** | LSB-2 steganography in ICMP fields | ~10-80 B/s (adaptive burst + fragmented stego) | Statistically indistinguishable from real pings |
 
 ### Crypto
 
