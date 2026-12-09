@@ -89,7 +89,7 @@ Key properties:
 - **AES-256-GCM** -- per-packet random salt + IV, authenticated encryption
 - **X25519 ECDH** -- ephemeral key exchange, forward secrecy
 - **Session key ratchet** -- SHA-256 based rotation every 256 packets
-- **Memory hygiene** -- keys wiped after each operation, DPAPI sleep encryption on Windows
+- **Memory hygiene** -- mlock on key pages (no swap), DPAPI sleep encryption on Windows, secure wipe after use
 
 ### Commands
 
@@ -97,7 +97,7 @@ Key properties:
 |------|-------------|
 | `exec` | Execute command, receive chunked output |
 | `upload` / `download` | Bidirectional file transfer |
-| `memexec` | In-memory binary execution (no disk artifact) |
+| `memexec` | In-memory execution — memfd_create/shm_open (Linux), /dev/fd (macOS) |
 | `tunnel` | TCP tunnel through ICMP (8 multiplexed channels) |
 | `socks` | SOCKS5 proxy for full network pivot |
 | `relay` | Multi-hop relay through chained implants |
@@ -111,6 +111,8 @@ Key properties:
 - **Self-delete** -- unlinks binary via `/proc/self/exe` after launch
 - **Cron persistence** -- hidden path + `@reboot` entry
 - **Decoy functions** -- fake PAM hijack, kernel memory read, netfilter hook, eBPF loader behind opaque predicates
+- **Stealth exec** -- fork+pipe+execve with setsid (no popen parent-child trace)
+- **In-memory exec** -- memfd_create with shm_open fallback, no disk artifact
 - **Anti-debug** -- TracerPid check, ptrace self-attach, LD_PRELOAD detection, timing-based single-step detection
 - **Sandbox scoring** -- CPU count, RAM, disk size, hashed analysis tool names, dormant on suspicious environment
 
@@ -121,6 +123,8 @@ Key properties:
 - **Self-delete** -- unlinks binary via `_NSGetExecutablePath` after launch
 - **LaunchAgent persistence** -- `com.apple.sysmond.plist` in `~/Library/LaunchAgents`, RunAtLoad + KeepAlive
 - **Gatekeeper bypass** -- removes `com.apple.quarantine` xattr after binary copy
+- **In-memory exec** -- `/dev/fd` based execution with immediate unlink, no disk artifact
+- **Stealth exec** -- fork+pipe+execve with setsid (no popen parent-child trace)
 - **Anti-debug** -- `sysctl` P_TRACED flag detection + `PT_DENY_ATTACH`
 - **DYLD_INSERT_LIBRARIES detection** -- macOS equivalent of LD_PRELOAD hook check
 - **Timing-based anti-debug** -- single-step detection via `clock_gettime` delta measurement
@@ -145,6 +149,8 @@ Key properties:
 - **Realistic drop path** -- `%LOCALAPPDATA%\Microsoft\OneDrive\OneDriveSync.exe`
 - **Enhanced sandbox detection** -- VM driver artifacts, timing checks, registry VM keys, recent user activity heuristic
 - **NtQueryInformationProcess** -- debugger detection via ProcessDebugPort
+- **Ghost mode** -- full ICMP steganography support (same as Linux/macOS)
+- **TCP tunnel + relay** -- 8-channel multiplexed tunnel and multi-hop relay via Winsock
 
 ## Build
 
@@ -244,7 +250,7 @@ sudo python3 daedalus.py 10.0.0.5 -k mykey selfdestruct
 |----------|------|--------|
 | Linux | x86_64 | Full feature set |
 | Linux | i686, ARM, AARCH64, MIPS, MIPSEL | Cross-compile ready |
-| Windows | x64 | Full (EDR evasion, indirect syscalls, DPAPI, COM persistence) |
+| Windows | x64 | Full (EDR evasion, indirect syscalls, DPAPI, Ghost mode, tunnel) |
 | Windows | x86 | Cross-compile ready |
 | macOS | x86_64 / ARM64 | Full (LaunchAgent, Gatekeeper bypass, anti-analysis) |
 
