@@ -257,6 +257,7 @@ class Console:
         self.stego_id = stego_id_from_key(key)
         self._dormant = False
         self._session_key = None
+        self._key_epoch = 0
         self._relay_active = False
         self._relay_prev_id = None
         self._relay_prev_session = None
@@ -268,6 +269,17 @@ class Console:
 
     def _decrypt(self, data: bytes) -> bytes | None:
         return aes_gcm_decrypt(data, self.key, self._session_key)
+
+    _KEY_ROTATION_INTERVAL = 256
+
+    def _advance(self) -> None:
+        self._advance()
+        if not self._session_key:
+            return
+        self._key_epoch += 1
+        if self._key_epoch % self._KEY_ROTATION_INTERVAL == 0:
+            epoch_bytes = self._key_epoch.to_bytes(4, 'big')
+            self._session_key = hashlib.sha256(self._session_key + epoch_bytes).digest()
 
     # ── Low-level transport ──
 
@@ -381,7 +393,7 @@ class Console:
                 sent = min(i + STEGO_DATA_PER_PKT, total)
                 if label:
                     _progress(sent, total, label)
-                self.seq += 1
+                self._advance()
                 self._jitter()
         else:
             for i in range(0, total, FRAME_DATA_MAX):
@@ -396,7 +408,7 @@ class Console:
                 sent = min(i + FRAME_DATA_MAX, total)
                 if label:
                     _progress(sent, total, label)
-                self.seq += 1
+                self._advance()
                 self._jitter()
         if label:
             print()
@@ -406,12 +418,12 @@ class Console:
         if self.mode == "ghost":
             payload = bytes([cmd_byte]) + data[:3].ljust(3, b'\x00')
             ok = self._ghost_send(STEGO_FT_CMD, payload)
-            self.seq += 1
+            self._advance()
             return ok
         else:
             payload = self._encrypt(build_frame(cmd_byte, data))
             reply = self._fast_send_recv(payload)
-            self.seq += 1
+            self._advance()
             if reply is None:
                 return False
             pt = self._decrypt(reply)
@@ -448,7 +460,7 @@ class Console:
                 break
             else:
                 break
-            self.seq += 1
+            self._advance()
             time.sleep(1)
         return bytes(output)
 
@@ -471,7 +483,7 @@ class Console:
         session_key = hashlib.sha256(shared + b"icarus-session").digest()
         payload = aes_gcm_encrypt(build_frame(VERB_CMD_ACTIVATE), self.key)
         reply = self._fast_send_recv(payload)
-        self.seq += 1
+        self._advance()
         if reply is None:
             _err("Handshake: activate no reply"); return False
         pt = aes_gcm_decrypt(reply, self.key, session_key=session_key)
@@ -480,6 +492,7 @@ class Console:
         if pt is None or pt[0] != VERB_RPL_ACK:
             _err("Handshake: activate failed"); return False
         self._session_key = session_key
+        self._key_epoch = 0
         _ok("ECDH session established (forward secrecy)")
         return True
 
@@ -642,7 +655,7 @@ class Console:
 
                 payload = self._encrypt(build_frame(VERB_CMD_FORWARD, to_send))
                 reply = self._fast_send_recv(payload, timeout=3.0)
-                self.seq += 1
+                self._advance()
                 if reply is None:
                     _err("No reply"); break
                 pt = self._decrypt(reply)
@@ -670,7 +683,7 @@ class Console:
             try:
                 p = self._encrypt(build_frame(VERB_CMD_TCLOSE))
                 self._fast_send_recv(p)
-                self.seq += 1
+                self._advance()
             except Exception:
                 pass
             if conn:
@@ -688,7 +701,7 @@ class Console:
             _err("Send target failed"); return
         payload = self._encrypt(build_frame(VERB_CMD_RELAY))
         reply = self._fast_send_recv(payload)
-        self.seq += 1
+        self._advance()
         if reply is None:
             _err("Relay: no reply"); return
         pt = self._decrypt(reply)
@@ -697,8 +710,10 @@ class Console:
         relay_id = (pt[2] << 8) | pt[3]
         self._relay_prev_id = self.icmp_id
         self._relay_prev_session = self._session_key
+        self._relay_prev_epoch = self._key_epoch
         self.icmp_id = relay_id
         self._session_key = None
+        self._key_epoch = 0
         self._relay_active = True
         _ok(f"Relay active -> {target_ip} (id=0x{relay_id:04x})")
         _info("Running ECDH handshake with relay target...")
@@ -709,12 +724,14 @@ class Console:
             _err("No relay active"); return
         self.icmp_id = self._relay_prev_id
         self._session_key = self._relay_prev_session
+        self._key_epoch = self._relay_prev_epoch
         self._relay_active = False
         self._relay_prev_id = None
         self._relay_prev_session = None
+        self._relay_prev_epoch = 0
         payload = self._encrypt(build_frame(VERB_CMD_UNRELAY))
         self._fast_send_recv(payload)
-        self.seq += 1
+        self._advance()
         _ok("Relay stopped")
 
     # ── Status line ──

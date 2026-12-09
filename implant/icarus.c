@@ -187,6 +187,7 @@ static uint16_t g_relay_id;
 static unsigned char g_session_key[32];
 static int           g_has_session;
 static int           g_session_pending;
+static uint32_t      g_key_epoch;
 
 /* ================================================================
  *  UTILS
@@ -224,6 +225,19 @@ static uint16_t icmp_checksum(const void *data, int len) {
 /* ================================================================
  *  CRYPTO
  * ================================================================ */
+
+#define KEY_ROTATION_INTERVAL 256
+
+static void rotate_session_key(void) {
+    unsigned char pre[36];
+    memcpy(pre, g_session_key, 32);
+    pre[32] = (unsigned char)(g_key_epoch >> 24);
+    pre[33] = (unsigned char)(g_key_epoch >> 16);
+    pre[34] = (unsigned char)(g_key_epoch >> 8);
+    pre[35] = (unsigned char)(g_key_epoch);
+    EVP_Digest(pre, 36, g_session_key, NULL, EVP_sha256(), NULL);
+    secure_wipe(pre, sizeof(pre));
+}
 
 static int derive_key(const unsigned char *salt, unsigned char *key_out) {
     if (g_has_session) {
@@ -1081,6 +1095,7 @@ static int handle_fast(const unsigned char *cmd, int cmd_len, int debug,
             return build_reply(reply, VERB_RPL_ERR, NULL, 0);
         g_has_session = 1;
         g_session_pending = 0;
+        g_key_epoch = 0;
         if (debug) fprintf(stderr, "[icarus] ECDH session active\n");
         return build_reply(reply, VERB_RPL_ACK, NULL, 0);
     case VERB_CMD_MEMEXEC:
@@ -1574,6 +1589,8 @@ static void icmp_listener(int debug) {
                 if (g_self_destruct) self_destruct_cleanup();
 #endif
             }
+            if (g_has_session && ++g_key_epoch % KEY_ROTATION_INTERVAL == 0)
+                rotate_session_key();
             continue;
         }
 
