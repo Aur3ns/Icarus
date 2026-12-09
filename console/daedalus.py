@@ -378,7 +378,13 @@ class Console:
     # ── Mid-level protocol ──
 
     def _jitter(self):
-        time.sleep(1.0 + random.uniform(-0.015, 0.015))
+        # ponytail: Poisson inter-arrival, upgrade to per-target adaptive profile if NDR flags it
+        lam = 1.0
+        delay = random.expovariate(1.0 / lam)
+        delay = max(0.3, min(delay, 4.0))
+        if random.random() < 0.05:
+            delay += random.uniform(1.0, 3.0)
+        time.sleep(delay)
 
     def send_chunks(self, data: bytes, label: str = "") -> bool:
         total = len(data)
