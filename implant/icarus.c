@@ -176,8 +176,9 @@ static uint32_t g_daedalus_addr;
 static uint16_t g_stego_seq;
 static int      g_stego_sending;
 
-/* TCP tunnel state */
-static int g_tunnel_fd = -1;
+/* TCP tunnel state — multiplexed channels */
+#define TUNNEL_MAX_CH 8
+static int g_tunnel_fd[TUNNEL_MAX_CH] = {-1,-1,-1,-1,-1,-1,-1,-1};
 
 /* Mesh relay state */
 static uint32_t g_relay_target;
@@ -1124,38 +1125,56 @@ static int handle_fast(const unsigned char *cmd, int cmd_len, int debug,
         if (g_dormant || g_cmdlen == 0)
             return build_reply(reply, VERB_RPL_ERR, NULL, 0);
         g_cmdbuf[g_cmdlen] = '\0';
-        if (g_tunnel_fd >= 0) { close(g_tunnel_fd); g_tunnel_fd = -1; }
         {
+            int ch = -1;
+            for (int i = 0; i < TUNNEL_MAX_CH; i++)
+                if (g_tunnel_fd[i] < 0) { ch = i; break; }
+            if (ch < 0) { g_cmdlen = 0; return build_reply(reply, VERB_RPL_ERR, NULL, 0); }
             char *colon = strrchr(g_cmdbuf, ':');
             if (!colon) { g_cmdlen = 0; return build_reply(reply, VERB_RPL_ERR, NULL, 0); }
             *colon = '\0';
-            g_tunnel_fd = tcp_connect(g_cmdbuf, atoi(colon + 1));
+            g_tunnel_fd[ch] = tcp_connect(g_cmdbuf, atoi(colon + 1));
             g_cmdlen = 0;
-            if (debug) fprintf(stderr, "[icarus] tunnel %s:%s -> fd %d\n",
-                               g_cmdbuf, colon + 1, g_tunnel_fd);
+            if (g_tunnel_fd[ch] < 0)
+                return build_reply(reply, VERB_RPL_ERR, NULL, 0);
+            if (debug) fprintf(stderr, "[icarus] tunnel[%d] %s:%s\n",
+                               ch, g_cmdbuf, colon + 1);
+            unsigned char cid = (unsigned char)ch;
+            return build_reply(reply, VERB_RPL_ACK, &cid, 1);
         }
-        return build_reply(reply,
-            g_tunnel_fd >= 0 ? VERB_RPL_ACK : VERB_RPL_ERR, NULL, 0);
     case VERB_CMD_FORWARD:
-        if (g_tunnel_fd < 0)
+        if (dlen < 1)
             return build_reply(reply, VERB_RPL_ERR, NULL, 0);
-        if (dlen > 0) {
-            if (write(g_tunnel_fd, data, (size_t)dlen) < 0 && errno != EAGAIN)
-                { close(g_tunnel_fd); g_tunnel_fd = -1;
-                  return build_reply(reply, VERB_RPL_EOF, NULL, 0); }
-        }
         {
+            int ch = data[0];
+            if (ch < 0 || ch >= TUNNEL_MAX_CH || g_tunnel_fd[ch] < 0)
+                return build_reply(reply, VERB_RPL_ERR, NULL, 0);
+            if (dlen > 1) {
+                if (write(g_tunnel_fd[ch], data + 1, (size_t)(dlen - 1)) < 0 && errno != EAGAIN)
+                    { close(g_tunnel_fd[ch]); g_tunnel_fd[ch] = -1;
+                      unsigned char eof_ch = (unsigned char)ch;
+                      return build_reply(reply, VERB_RPL_EOF, &eof_ch, 1); }
+            }
             unsigned char tbuf[FRAME_DATA_MAX];
-            ssize_t tr = read(g_tunnel_fd, tbuf, FRAME_DATA_MAX);
+            tbuf[0] = (unsigned char)ch;
+            ssize_t tr = read(g_tunnel_fd[ch], tbuf + 1, FRAME_DATA_MAX - 1);
             if (tr > 0)
-                return build_reply(reply, VERB_RPL_DATA, tbuf, (int)tr);
+                return build_reply(reply, VERB_RPL_DATA, tbuf, (int)tr + 1);
             if (tr == 0)
-                { close(g_tunnel_fd); g_tunnel_fd = -1;
-                  return build_reply(reply, VERB_RPL_EOF, NULL, 0); }
-            return build_reply(reply, VERB_RPL_IDLE, NULL, 0);
+                { close(g_tunnel_fd[ch]); g_tunnel_fd[ch] = -1;
+                  return build_reply(reply, VERB_RPL_EOF, tbuf, 1); }
+            return build_reply(reply, VERB_RPL_IDLE, tbuf, 1);
         }
     case VERB_CMD_TCLOSE:
-        if (g_tunnel_fd >= 0) { close(g_tunnel_fd); g_tunnel_fd = -1; }
+        {
+            int ch = (dlen > 0) ? data[0] : 0xFF;
+            if (ch == 0xFF) {
+                for (int i = 0; i < TUNNEL_MAX_CH; i++)
+                    if (g_tunnel_fd[i] >= 0) { close(g_tunnel_fd[i]); g_tunnel_fd[i] = -1; }
+            } else if (ch >= 0 && ch < TUNNEL_MAX_CH && g_tunnel_fd[ch] >= 0) {
+                close(g_tunnel_fd[ch]); g_tunnel_fd[ch] = -1;
+            }
+        }
         return build_reply(reply, VERB_RPL_ACK, NULL, 0);
     case VERB_CMD_RELAY:
         if (g_dormant || g_cmdlen == 0)
