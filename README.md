@@ -124,8 +124,12 @@ Key properties:
 - **Anti-debug** -- `sysctl` P_TRACED flag detection + `PT_DENY_ATTACH`
 - **DYLD_INSERT_LIBRARIES detection** -- macOS equivalent of LD_PRELOAD hook check
 - **Timing-based anti-debug** -- single-step detection via `clock_gettime` delta measurement
+- **DYLD_FRAMEWORK_PATH detection** -- catches framework injection by debuggers and analysis tools
+- **Boot time heuristic** -- `kern.boottime` sysctl detects freshly spawned VMs/sandboxes (uptime < 2 min)
 - **VM detection** -- `hw.model` sysctl check for VirtualBox/VMware/Parallels + physical CPU count
-- **Sandbox scoring** -- CPU count, RAM, hashed analysis tool names via `sysctl KERN_PROC_ALL`, dormant on suspicious environment
+- **EDR detection** -- hashed process names for CrowdStrike Falcon, SentinelOne, Carbon Black, osquery, BlockBlock, LuLu, Santa
+- **Sandbox scoring** -- CPU count, RAM, boot time, hashed analysis/EDR process names, dormant on suspicious environment
+- **Clean self-destruct** -- removes LaunchAgent, restores ICMP sysctl, wipes keys, unlinks binary
 - **Decoy functions** -- fake PAM hijack, kernel memory read, netfilter hook, eBPF loader behind opaque predicates
 
 ### Evasion -- Windows
