@@ -14,6 +14,7 @@ For authorized penetration testing only.
 
 import argparse
 import hashlib
+import hmac as _hmac
 import os
 import random
 import secrets
@@ -71,6 +72,7 @@ VERB_CMD_FORWARD  = ord('F')
 VERB_CMD_TCLOSE   = ord('C')
 VERB_CMD_RELAY    = ord('Y')
 VERB_CMD_UNRELAY  = ord('Z')
+VERB_CMD_NONCE    = ord('N')
 
 VERB_RPL_ACK  = 0x80
 VERB_RPL_DATA = 0x81
@@ -473,9 +475,17 @@ class Console:
     def handshake(self) -> bool:
         if self.mode != "fast":
             return True
+        if not self.send_cmd(VERB_CMD_NONCE):
+            _err("Handshake: nonce request failed"); return False
+        time.sleep(1)
+        nonce = self.recv_output()
+        if len(nonce) < 8:
+            _err(f"Handshake: bad nonce ({len(nonce)}B)"); return False
+        nonce = nonce[:8]
+        mac = _hmac.new(self.key.encode(), nonce, hashlib.sha256).digest()[:8]
         privkey = X25519PrivateKey.generate()
         pubkey = privkey.public_key().public_bytes_raw()
-        if not self.send_chunks(pubkey):
+        if not self.send_chunks(pubkey + mac):
             _err("Handshake: send pubkey failed"); return False
         if not self.send_cmd(VERB_CMD_HELLO):
             _err("Handshake: HELLO failed"); return False

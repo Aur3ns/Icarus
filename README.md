@@ -81,13 +81,13 @@ Key properties:
 | Mode | Transport | Throughput | DPI Visibility |
 |------|-----------|------------|----------------|
 | **fast** | AES-256-GCM encrypted ICMP payload | ~10 B/s | Encrypted blob in ping (unusual under deep analysis) |
-| **ghost** | LSB-2 steganography in timestamp fields | ~4 B/s | Statistically indistinguishable from real pings |
+| **ghost** | LSB-2 steganography in timestamp fields | ~4-32 B/s (adaptive burst) | Statistically indistinguishable from real pings |
 
 ### Crypto
 
 - **PBKDF2-SHA256** -- 600,000 iterations for initial key derivation
 - **AES-256-GCM** -- per-packet random salt + IV, authenticated encryption
-- **X25519 ECDH** -- ephemeral key exchange, forward secrecy
+- **X25519 ECDH** -- ephemeral key exchange, forward secrecy, nonce-based replay protection
 - **Session key ratchet** -- SHA-256 based rotation every 256 packets
 - **Memory hygiene** -- mlock on key pages (no swap), DPAPI sleep encryption on Windows, secure wipe after use
 
