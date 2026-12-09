@@ -25,7 +25,7 @@ Key properties:
 - **Pure ICMP** -- no fallback protocol, no side channels, nothing but ping
 - **Steganographic mode** -- data encoded in naturally variable ICMP fields (LSB-2 of timestamps), invisible to DPI
 - **AES-256-GCM + X25519 ECDH** -- per-packet encryption with ephemeral key exchange and automatic session key rotation
-- **Single-file implant** -- 2400+ lines of C, zero external dependencies at runtime
+- **Single-file implant** -- pure C, zero external dependencies at runtime
 - **Cross-platform** -- Linux (x86_64, ARM, AARCH64, MIPS, i686), Windows (x64, x86), macOS
 - **Polymorphic builds** -- every compiled binary has a unique hash
 
@@ -113,6 +113,20 @@ Key properties:
 - **Decoy functions** -- fake PAM hijack, kernel memory read, netfilter hook, eBPF loader behind opaque predicates
 - **Anti-debug** -- TracerPid check, ptrace self-attach, LD_PRELOAD detection, timing-based single-step detection
 - **Sandbox scoring** -- CPU count, RAM, disk size, hashed analysis tool names, dormant on suspicious environment
+
+### Evasion -- macOS
+
+- **Double-fork daemonization** -- detaches from terminal, new session via setsid
+- **Process masquerade** -- renames to `mdworker_shared`, `mds_stores`, `cfprefsd`, `trustd`
+- **Self-delete** -- unlinks binary via `_NSGetExecutablePath` after launch
+- **LaunchAgent persistence** -- `com.apple.sysmond.plist` in `~/Library/LaunchAgents`, RunAtLoad + KeepAlive
+- **Gatekeeper bypass** -- removes `com.apple.quarantine` xattr after binary copy
+- **Anti-debug** -- `sysctl` P_TRACED flag detection + `PT_DENY_ATTACH`
+- **DYLD_INSERT_LIBRARIES detection** -- macOS equivalent of LD_PRELOAD hook check
+- **Timing-based anti-debug** -- single-step detection via `clock_gettime` delta measurement
+- **VM detection** -- `hw.model` sysctl check for VirtualBox/VMware/Parallels + physical CPU count
+- **Sandbox scoring** -- CPU count, RAM, hashed analysis tool names via `sysctl KERN_PROC_ALL`, dormant on suspicious environment
+- **Decoy functions** -- fake PAM hijack, kernel memory read, netfilter hook, eBPF loader behind opaque predicates
 
 ### Evasion -- Windows
 
@@ -215,7 +229,7 @@ sudo python3 daedalus.py 10.0.0.5 -k mykey selfdestruct
 
 | File | Description |
 |------|-------------|
-| `implant/icarus.c` | Single-file C implant (2400+ lines) |
+| `implant/icarus.c` | Single-file C implant |
 | `implant/build.py` | Polymorphic build system with multi-arch cross-compilation |
 | `implant/Makefile` | Quick native build |
 | `console/daedalus.py` | Python C2 console with interactive shell |
@@ -228,7 +242,7 @@ sudo python3 daedalus.py 10.0.0.5 -k mykey selfdestruct
 | Linux | i686, ARM, AARCH64, MIPS, MIPSEL | Cross-compile ready |
 | Windows | x64 | Full (EDR evasion, indirect syscalls, DPAPI, COM persistence) |
 | Windows | x86 | Cross-compile ready |
-| macOS | x86_64 / ARM64 | Basic (listener, crypto) |
+| macOS | x86_64 / ARM64 | Full (LaunchAgent, Gatekeeper bypass, anti-analysis) |
 
 ## Legal
 

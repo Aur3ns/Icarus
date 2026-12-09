@@ -158,6 +158,10 @@ def build_all(debug):
             print(f'[~] windows/{arch}: {WIN_CROSS[arch]["cc"]} not found, skipped')
             results[f'windows/{arch}'] = None
 
+    if sys.platform == 'darwin':
+        ok = build('macos', 'x86_64', debug, None)
+        results['macos/native'] = ok
+
     print('=== Summary ===')
     for label, ok in results.items():
         status = '[+] OK' if ok else ('[-] FAIL' if ok is False else '[~] SKIP')
