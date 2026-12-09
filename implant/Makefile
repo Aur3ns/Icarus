@@ -1,6 +1,6 @@
 CC      = gcc
 CFLAGS  = -Wall -Wextra -O2 -D_FORTIFY_SOURCE=2 -fPIE -fvisibility=hidden
-LDFLAGS = -lcrypto -ldl -pie
+LDFLAGS = -lcrypto -ldl -lz -pie
 
 all: icarus
 
