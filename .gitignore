@@ -1,0 +1,7 @@
+icarus
+icarus-*
+*.exe
+*.o
+*.obj
+__pycache__/
+*.pyc
